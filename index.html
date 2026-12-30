@@ -626,8 +626,8 @@ const faceMat = new THREE.ShaderMaterial({
       }
       // munhåla: den uttänjda ytan mellan läpparna blir mörk, med en aning tänder
       float inside = smoothstep(0.02, 0.22, vUnder)*smoothstep(0.98, 0.78, vUnder)*smoothstep(0.05, 0.30, uOpen*vLens);
-      float teeth = smoothstep(0.42, 0.30, vUnder)*smoothstep(0.22, 0.45, uOpen)*smoothstep(0.35, 0.7, vLens);
-      L = mix(L, 0.03 + 0.16*teeth, inside*0.92); solid = max(solid, inside*0.5);
+      // munnen är ihålig: ingenting ritas mellan läpparna, man ser rakt igenom huvudet
+      float hole = smoothstep(0.0, 0.10, vUnder)*smoothstep(1.0, 0.90, vUnder)*smoothstep(0.02, 0.12, uOpen*vLens);
 
       // Huden ritas av strålarna: varje linje är ett ljusplan från projektorn som träffar ansiktet och böjs av formen
       vec2 q = vec2(atan(ray.x, -ray.z), atan(ray.y, length(ray.xz)))*uDen*vec2(0.62, 1.0);
@@ -666,7 +666,7 @@ const faceMat = new THREE.ShaderMaterial({
       float vis = smoothstep(edge, edge - 0.05, s);
       float glow = exp(-pow((s - edge + 0.03)/0.07, 2.0))*(1.0 - smoothstep(0.9, 1.0, uForm))*step(0.01, uForm);
       col = col*vis + mix(uSkin, vec3(1.0), 0.15)*glow*0.55*(0.3 + dt);
-      gl_FragColor = vec4(col*fade, fade*max(vis, glow*0.4)*(0.45 + 0.55*clamp(dt + lit, 0.0, 1.0)));
+      gl_FragColor = vec4(col*fade, fade*max(vis, glow*0.4)*(0.45 + 0.55*clamp(dt + lit, 0.0, 1.0)))*(1.0 - 0.45*hole);                                                   // linjerna fortsätter tvärs över munnen, bara svagare – ingen mörk kloss
     }`
 });
 const bust = new THREE.Mesh(geo, faceMat); bust.frustumCulled = false;
