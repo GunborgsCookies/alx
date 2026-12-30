@@ -188,12 +188,17 @@
   .edu-s { display:block; font-size:15px; color:rgba(255,255,255,.55); margin-top:.3rem; }
   @media (max-width:767px){ .edu-row { grid-template-columns:1fr; gap:.4rem; } }
 
-  #mini { position:fixed; right:12px; bottom:4px; width:230px; height:270px; z-index:40; pointer-events:none; opacity:0; transition:opacity .5s; }
-  .mini-on #mini { opacity:1; }
-  #miniClose { position:fixed; right:22px; bottom:236px; z-index:41; width:30px; height:30px; border-radius:50%; border:0; background:rgba(255,255,255,.08); color:rgba(255,255,255,.6); font-size:18px; line-height:30px; cursor:pointer; opacity:0; pointer-events:none; transition:opacity .5s, background .2s; }
-  .mini-on #miniClose { opacity:1; pointer-events:auto; }
-  #miniClose:hover { background:rgba(255,255,255,.18); color:#fff; }
-  @media (max-width:767px){ #mini { width:130px; height:155px; right:2px; bottom:0; } #miniClose { right:8px; bottom:132px; width:26px; height:26px; line-height:26px; font-size:16px; } }
+  #mini { position:fixed; right:12px; bottom:4px; width:230px; height:270px; z-index:9990; opacity:0; pointer-events:none; transition:opacity .5s; touch-action:none; cursor:grab; }
+  .mini-on #mini { opacity:1; pointer-events:auto; }
+  #mini:active { cursor:grabbing; }
+  #miniClose { position:absolute; right:10px; top:4px; z-index:2; width:30px; height:30px; border-radius:50%; border:0; background:#F1EDE4; color:#151515; font-size:18px; line-height:30px; cursor:pointer; box-shadow:0 2px 10px rgba(0,0,0,.35); }
+  #miniClose:hover { background:#fff; }
+  #miniSig { position:absolute; left:10px; bottom:12px; display:none; align-items:flex-end; gap:2px; font-size:10px; letter-spacing:.14em; text-transform:uppercase; color:rgba(241,237,228,.75); pointer-events:none; animation:sig 1.4s steps(2) infinite; }
+  #miniSig i { display:block; width:3px; background:rgba(241,237,228,.75); } #miniSig i:nth-child(1){height:4px} #miniSig i:nth-child(2){height:7px;opacity:.35} #miniSig i:nth-child(3){height:10px;opacity:.2}
+  #miniSig b { font-weight:500; margin-left:6px; }
+  #mini.weak #miniSig { display:flex; }
+  @keyframes sig { 50% { opacity:.45; } }
+  @media (max-width:767px){ #mini { width:130px; height:155px; right:2px; bottom:0; } #miniClose { right:4px; top:2px; width:28px; height:28px; line-height:28px; font-size:17px; } }
 </style>
 </head>
 <body class="text-slate-200 antialiased">
@@ -801,9 +806,21 @@ const postMat = new THREE.ShaderMaterial({
       col *= 0.93 + 0.07*sin(fc.y/uPx*1.5 - uTime*5.0);
       col += (h2(fc + tick) - 0.5)*0.012;
       col = 1.0 - exp(-col*1.25);
-      if (uMini > 0.5) {                                                       // litet hologram: svävar fritt. En mjuk mörk skugga bakom ansiktet gör det läsbart även på ljus botten
-        col = max(col, 0.0); float back = smoothstep(0.0, 0.5, texture2D(tFace, uv, 3.0).a)*0.82;
-        gl_FragColor = vec4(col, clamp(max(max(col.r, max(col.g, col.b))*1.6, back), 0.0, 1.0)); return; }   // litet hologram: svävar fritt, ingen bakgrund
+      if (uMini > 0.5) {                                                       // litet hologram: glitch utan ram – röd/blå kant, remsor som hoppar, svepande linjer
+        float band = floor(fc.y/uPx/5.0), t2 = floor(uTime*12.0);
+        float jump = step(0.90 - 0.25*uG, h1(band*1.7 + t2*0.37))*(h1(band*3.1 + t2) - 0.5);
+        vec2 q = uv + vec2(jump*(0.05 + 0.10*uG), 0.0);
+        float ca = (1.6 + 1.2*sin(uTime*1.3) + 5.0*uG + 6.0*abs(jump))*uPx/uRes.x;
+        vec3 c0 = texture2D(tFace, q).rgb; float L0 = max(c0.r, max(c0.g, c0.b));
+        vec3 cl = texture2D(tFace, q - vec2(ca, 0.0)).rgb, cr = texture2D(tFace, q + vec2(ca, 0.0)).rgb;
+        float Lr = max(cl.r, max(cl.g, cl.b)), Lb = max(cr.r, max(cr.g, cr.b));
+        vec3 m = c0*uLamp + vec3(1.0, 0.22, 0.25)*max(Lr - L0, 0.0)*1.2 + vec3(0.25, 0.55, 1.0)*max(Lb - L0, 0.0)*1.2;
+        m += texture2D(tFace, q, 3.0).rgb*0.18*(1.0 + uVol);                  // svagt sken
+        m *= 0.80 + 0.20*step(0.5, fract(fc.y/uPx/3.0));                        // svepande linjer
+        m *= 0.94 + 0.06*sin(fc.y/uPx*0.07 - uTime*6.0);
+        m = max(1.0 - exp(-m*1.35), 0.0);
+        float back = smoothstep(0.0, 0.5, texture2D(tFace, uv, 3.0).a)*0.80;
+        gl_FragColor = vec4(m, clamp(max(max(m.r, max(m.g, m.b))*1.6, back), 0.0, 1.0)); return; }   // litet hologram: svävar fritt, ingen bakgrund
       col = 1.0 - (1.0 - col)*(1.0 - 0.071);                                  // bakgrunden är mörkgrå (#121212), inte helt svart
       gl_FragColor = vec4(col, 1.0);
     }`
@@ -862,20 +879,28 @@ const L = { W:1, H:1, hx:0, hy:0, unit:1 };
 const MINI = { on:false, closed:false, said:false, el:document.createElement('div') };
 MINI.el.id = 'mini'; MINI.el.setAttribute('aria-hidden', 'true');
 const miniX = document.createElement('button'); miniX.type = 'button'; miniX.id = 'miniClose'; miniX.setAttribute('aria-label', 'Stäng det lilla hologrammet'); miniX.textContent = '×';
-document.body.append(MINI.el, miniX);
+const miniSig = document.createElement('span'); miniSig.id = 'miniSig'; miniSig.innerHTML = '<i></i><i></i><i></i><b>Svag signal</b>';
+MINI.el.append(miniX, miniSig); document.body.append(MINI.el); MINI.w = 0;
 function setMini(on) {
   on = on && holoOn && !MINI.closed;
   if (on === MINI.on) return;
   MINI.on = on; C.uMini.value = on ? 1 : 0;
   (on ? MINI.el : stage).prepend(renderer.domElement);
   document.documentElement.classList.toggle('mini-on', on);
-  if (on) { S.form = 0; glitchEnd = performance.now() + 380; wake(); } else stopSay();
+  if (on && isTouch) quality = Math.min(quality, 1.25);                         // lättare på mobilen
+  if (on) { S.form = 0; glitchEnd = performance.now() + 380; born = Math.min(born, performance.now() - 1e4); wake(); } else stopSay();
   resize();
 }
 miniX.onclick = () => { MINI.closed = true; setMini(false); };
-new IntersectionObserver(e => { setMini(!e[0].isIntersecting && e[0].boundingClientRect.top < 0); }).observe($('hero'));
-const edu = $('utbildning');
-if (edu) new IntersectionObserver(async e => { if (e[0].isIntersecting && MINI.on && !MINI.said && await speak(true)) MINI.said = true; }, { threshold:0.35 }).observe(edu);
+miniX.addEventListener('pointerdown', e => e.stopPropagation());
+{ let drag = null;                                                               // går att dra runt med fingret eller musen
+  MINI.el.addEventListener('pointerdown', e => { const r = MINI.el.getBoundingClientRect(); drag = { dx:e.clientX - r.left, dy:e.clientY - r.top, id:e.pointerId, moved:false }; MINI.el.setPointerCapture(e.pointerId); });
+  MINI.el.addEventListener('pointermove', e => { if (!drag || e.pointerId !== drag.id) return; drag.moved = true;
+    const w = MINI.el.offsetWidth, hh = MINI.el.offsetHeight, x = Math.max(-w*0.3, Math.min(innerWidth - w*0.7, e.clientX - drag.dx)), y = Math.max(0, Math.min(innerHeight - hh*0.6, e.clientY - drag.dy));
+    Object.assign(MINI.el.style, { left:x + 'px', top:y + 'px', right:'auto', bottom:'auto' }); });
+  const end = e => { if (drag && e.pointerId === drag.id) { drag = null; resize(); } };
+  MINI.el.addEventListener('pointerup', end); MINI.el.addEventListener('pointercancel', end); }
+new IntersectionObserver(e => { setMini(e[0].intersectionRatio < 0.3 && e[0].boundingClientRect.top < 0); }, { threshold:[0, 0.15, 0.3, 0.5] }).observe($('hero'));   // dyker upp när det mesta av toppen har scrollats förbi
 
 function resize() {
   const box = MINI.on ? MINI.el : stage, W = box.clientWidth, H = box.clientHeight, wide = W >= 1024 && !MINI.on;
@@ -1078,6 +1103,60 @@ async function speak(force) {
     return true;
   } catch (e) {}
 }
+/* REPLIKER: det lilla hologrammet berättar om det man scrollar förbi. Alla repliker ligger i en ljudfil, [från, till] i sekunder */
+const LINES = { file:'repliker.mp3', segs:[
+  [0.00, 4.30],    // Här är några av mina arbeten …
+  [5.30, 10.38],   // STEMA Elteknik …
+  [11.38, 16.30],  // Friström …
+  [17.54, 21.03],  // Carriage Driving Nordic …
+  [22.19, 25.93],  // Fönstermontören …
+  [27.06, 32.20],  // TMT Thaiboxning …
+  [33.22, 38.72],  // Fiumelago …
+  [39.58, 43.03],  // Jag bygger hemsidor också …
+  [43.91, 48.67]   // Jag har pluggat webbdesign …
+]};
+let lineBuf = null, lineMouth = [], lineLoading = null;
+function loadLines() {
+  return lineLoading = lineLoading || (async () => {
+    const ab = await fetch(VOICE.lines || LINES.file).then(r => r.arrayBuffer());
+    lineBuf = await new Promise((y,n) => getCtx().decodeAudioData(ab, y, n));
+    // munrörelser räknas fram ur ljudet: starkare ljud = mer öppen mun
+    const d = lineBuf.getChannelData(0), sr = lineBuf.sampleRate, hop = Math.round(sr*0.03);
+    lineMouth = LINES.segs.map(([a,b]) => { const out = [[0,0,0,0]]; let prev = 0;
+      for (let t = a - 0.08; t < b + 0.1; t += 0.03) { let s = 0; const i0 = Math.max(0, Math.floor(t*sr)); for (let i=i0; i<i0+hop && i<d.length; i++) s += d[i]*d[i];
+        let o = clamp((Math.sqrt(s/hop) - 0.012)*9); o = prev + (o - prev)*0.7; prev = o; const k = t - a + 0.08;
+        out.push([k, o*0.7, clamp(0.35 + 0.35*Math.sin(k*9.1)), clamp(0.3 + 0.3*Math.sin(k*6.3 + 1))]); }
+      out.push([b - a + 0.3, 0, 0, 0]); return out; });
+    return lineBuf; })();
+}
+async function speakLine(i) {
+  if (!soundOn || !holoOn || run || busy || say) return false;
+  if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return false;
+  try {
+    getCtx(); const ok = ctx.resume(); await loadLines(); await Promise.race([ok, new Promise(q => setTimeout(q, 250))]);
+    if (ctx.state !== 'running' || run || busy || say || !MINI.on) return false;
+    const [a,b] = LINES.segs[i], src = ctx.createBufferSource(), g = ctx.createGain(), analyser = ctx.createAnalyser(); analyser.fftSize = 1024;
+    src.buffer = lineBuf; g.gain.value = SAY.volume; src.connect(analyser); analyser.connect(g); g.connect(ctx.destination);
+    const T0 = ctx.currentTime + 0.04; src.start(T0, Math.max(0, a - 0.08), b - a + 0.16);
+    const me = say = { src, g, analyser, T0, mouth:lineMouth[i] };
+    src.onended = () => { if (say === me) say = null; MINI.lastEnd = performance.now(); };
+    return true;
+  } catch (e) { return false; }
+}
+// vad han pratar om: det som ligger mitt på skärmen en stund, en gång per besök
+const TALK = [['#arbete h2',0],['a.wrow[href="#logga-stema"]',1],['a.wrow[href="#logga-fristrom"]',2],['a.wrow[href="#logga-carriage-driving-nordic"]',3],['a.wrow[href="#logga-fonstermontoren"]',4],['a.wrow[href="#logga-tmt"]',5],['a.wrow[href="#logga-fiumelago"]',6],['a.wrow[href*="fiumelago.se"]',7],['#utbildning',8]]
+  .map(([q,i]) => ({ el:document.querySelector(q), i, dwell:0, done:false }));
+setInterval(async () => {
+  if (!MINI.on || say || busy || run || performance.now() - (MINI.lastEnd || 0) < 900) return;
+  let best = null, bd = 1e9;                                                   // det som ligger närmast mitten av skärmen
+  for (const t of TALK) {
+    if (t.done || !t.el) continue;
+    const r = t.el.getBoundingClientRect(), d = Math.abs((r.top + r.bottom)/2 - innerHeight*0.5);
+    if (r.top < innerHeight*0.72 && r.bottom > innerHeight*0.28 && d < bd) { best = t; bd = d; }
+  }
+  for (const t of TALK) if (t !== best) t.dwell = 0;
+  if (best && ++best.dwell >= 2 && await speakLine(best.i)) best.done = true;
+}, 350);
 const work = $('seeWork');
 if (work) {
   work.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') { hoverWork = true; sayTimer = setTimeout(speak, SAY.delay); } });
@@ -1123,6 +1202,10 @@ const firstTouch = e => {
   if (visible) begin();
 };
 for (const type of ['pointerdown','click','keydown']) document.addEventListener(type, firstTouch);
+// iPhone: ljudet måste låsas upp i ett tryck, annars kan det lilla hologrammet inte prata senare
+const unlock = () => { if (!soundOn) return; try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; const c = getCtx(); c.resume(); const b = c.createBufferSource(); b.buffer = c.createBuffer(1, 1, 22050); b.connect(c.destination); b.start(0); } catch (e) {}
+  if (ctx && ctx.state === 'running') ['touchend','pointerup','click','keydown'].forEach(t => document.removeEventListener(t, unlock, true)); };
+['touchend','pointerup','click','keydown'].forEach(t => document.addEventListener(t, unlock, true));
 // Hur långt efter ljudet kommer ut ur högtalaren (mobiler och trådlösa hörlurar ligger ofta efter).
 // Finjustera vid behov med ?synk=100 i adressen: positivt = läpparna senare, negativt = tidigare (millisekunder).
 const NUDGE = (parseFloat(new URLSearchParams(location.search).get('synk')) || 0)/1000;
@@ -1227,6 +1310,7 @@ function frame(now) {
   if (!visible && !run && !MINI.on) { last = now; return; }
   const raw = now - last; last = now; const dt = Math.min(50, raw)/16.67, ease = k => 1 - Math.pow(1-k, dt);
   // klarar inte datorn 60 bilder/s sänks upplösningen i stället för att det hackar
+  if (MINI.on) { MINI.w += ((raw > 34 && raw < 400 ? 1 : 0) - MINI.w)*0.03; MINI.el.classList.toggle('weak', MINI.w > 0.35); }   // orkar enheten inte: 'svag signal' och lite mer glitch
   slow = raw > 26 && raw < 400 ? slow+1 : Math.max(0, slow-0.5);
   if (slow > 45 && quality > 0.8) { quality = Math.max(0.8, quality*0.8); slow = 0; resize(); }
 
@@ -1264,7 +1348,7 @@ function frame(now) {
     }
     // första laddningen: samma tändning, tyst. Därefter vila.
     const q = (now - born)/1000 - 0.3, rest = 0.80 + 0.05*Math.sin(now*0.0011);
-    if (waiting && soundOn && !introDone) { S.core = 0.05 + 0.02*Math.sin(now*0.002); S.beam = S.reach = S.form = 0; born = now + 1e6; }      // bara en svag glöd i lampan
+    if (waiting && soundOn && !introDone && !MINI.on) { S.core = 0.05 + 0.02*Math.sin(now*0.002); S.beam = S.reach = S.form = 0; born = now + 1e6; }      // bara en svag glöd i lampan
     else if (q < 4) { S.core = ss(0, 0.9, q)*(q < 0.7 ? flick(q,1) : 1); S.beam = ss(0.4, 1.1, q)*(q < 0.95 ? flick(q,4) : 1); S.reach = ss(0.45,1.15,q); S.form = ss(1.0, 2.7, q); glitch = 0.55*ss(1.0,1.2,q)*(1-ss(2.0,2.8,q)); }
     else { const k = ease(0.05); S.core += (1-S.core)*k; S.beam += (rest-S.beam)*k; S.reach += (1-S.reach)*k; S.form = Math.min(1, S.form + 0.018*dt); }
     if (now > nextGlitch) { glitchEnd = now + 90 + Math.random()*140; nextGlitch = glitchEnd + 5000 + Math.random()*6000; }
@@ -1277,8 +1361,8 @@ function frame(now) {
 
   /* --- ansiktet --- */
   const talking = src != null; lookTo(now, dt);
-  const st = say ? heard() - say.T0 - sayShift : null;          // tid i den korta repliken
-  const [mo, mr, mw] = st != null ? mouthAt(st, MOUTH_SAY) : mouthAt(src);
+  const st = say ? heard() - say.T0 - (say.mouth ? 0 : sayShift) : null;          // tid i den korta repliken
+  const [mo, mr, mw] = st != null ? mouthAt(st, say.mouth || MOUTH_SAY) : mouthAt(src);
   const k = ease(0.80);
   S.open += (Math.min(1.15, mo*1.14) - S.open)*k; S.round += (mr - S.round)*k; S.wide += (mw - S.wide)*k;
   // i vila kikar han på besökaren då och då, med ett litet leende, och tittar sedan tillbaka
@@ -1326,7 +1410,7 @@ function frame(now) {
   U.uBreath.value = Math.sin(now*0.0014); U.uForm.value = S.form*(1-S.off); U.uBeam.value = S.beam; U.uTime.value = (now*0.001) % 1000;
   U.uPow.value = 1 + 0.12*S.vol; U.uL.value.set(0.1 + (LOOK.x/L.W-0.5)*0.5, 0.35 - (LOOK.y/L.H-0.5)*0.4, 0.9);
   U.uReach.value = S.reach*(1-S.off); U.uVol.value = S.vol; U.uBeam.value = S.beam*(0.12 + 0.88*S.lamp); C.uLamp.value = (0.20 + 0.80*S.glow)*(1-S.off);
-  C.uBeam.value = S.beam*S.lamp*(1-S.off); C.uCore.value = MINI.on ? 0 : S.core*(0.10 + 0.90*S.lamp)*(1-S.off*S.off); C.uReach.value = S.reach; C.uVol.value = S.vol; C.uG.value = REDUCED ? 0 : glitch;
+  C.uBeam.value = S.beam*S.lamp*(1-S.off); C.uCore.value = MINI.on ? 0 : S.core*(0.10 + 0.90*S.lamp)*(1-S.off*S.off); C.uReach.value = S.reach; C.uVol.value = S.vol; C.uG.value = REDUCED ? 0 : Math.max(glitch, MINI.on && MINI.w > 0.35 ? 0.3 : 0);
 
   renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(faceScene, cam); renderer.render(sparkScene, cam);
   renderer.setRenderTarget(rtRay); renderer.clear(); if (!MINI.on) renderer.render(rayScene, cam);
